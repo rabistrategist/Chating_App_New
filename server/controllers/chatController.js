@@ -1,169 +1,139 @@
 import { GoogleGenerativeAI } from "@google/generative-ai"
-import Message from "../models/Messagemodel.js"
-import Chat from "../models/ChatModel.js"
-import mongoose from "mongoose"
+import prisma from "../prisma/client.js"
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY)
 
-/*
+/* ================= SEND MESSAGE ================= */
 export const sendMessage = async (req, res) => {
   try {
-    const { messages, chatId } = req.body
+    const { conversationId, content } = req.body // ✅ Changed from messages/chatId
     const userId = req.userId
 
-    if (!messages || !Array.isArray(messages) || messages.length === 0) {
-      return res.status(400).json({ error: "Invalid messages" })
+    if (!content || typeof content !== 'string' || content.trim() === '') {
+      return res.status(400).json({ error: "Message content is required" })
     }
 
-    let chat
-    // Use existing chat ONLY if it belongs to user
-    if (chatId) {
-      chat = await Chat.findOne({ _id: chatId, user: userId })
+    if (!conversationId) {
+      return res.status(400).json({ error: "Conversation ID is required" })
     }
 
-    // Otherwise create a new chat for this user
-    if (!chat) {
-      chat = await Chat.create({
-        user: userId,
-        title: messages[0].content.slice(0, 30),
+    // 1️⃣ Verify conversation exists and belongs to user
+    const conversation = await prisma.conversation.findFirst({
+      where: {
+        id: conversationId,
+        userId,
+      },
+      include: {
+        messages: {
+          orderBy: {
+            createdAt: 'asc'
+          }
+        }
+      }
+    })
+
+    if (!conversation) {
+      return res.status(404).json({ error: "Conversation not found" })
+    }
+
+    // 2️⃣ Save user message
+    const userMessage = await prisma.message.create({
+      data: {
+        conversationId: conversation.id,
+        userId,
+        role: "USER", // ✅ Uppercase to match Prisma enum
+        content: content.trim(),
+      },
+    })
+
+    // 3️⃣ Update conversation title on first message
+    if (conversation.title === "New Chat" && conversation.messages.length === 0) {
+      await prisma.conversation.update({
+        where: { id: conversation.id },
+        data: {
+          title: content.length > 30 
+            ? content.slice(0, 30) + "..." 
+            : content,
+        },
       })
     }
 
-    // Save user message
-    const lastUserMessage = messages[messages.length - 1]
+    // 4️⃣ Prepare message history for AI
+    const messageHistory = [
+      ...conversation.messages.map(m => ({
+        role: m.role.toLowerCase(),
+        content: m.content
+      })),
+      {
+        role: "user",
+        content: content
+      }
+    ]
 
-    await Message.create({
-      chatId: chat._id,
-      role: "user",
-      content: lastUserMessage.content,
-    })
-
-    // 4️⃣ AI response
+    // 5️⃣ Get AI response
     const model = genAI.getGenerativeModel({
-      model: "gemini-3-flash-preview",
+      model: "gemini-1.5-flash", // ✅ Fixed model name (was "gemini-3-flash-preview")
     })
 
     const result = await model.generateContent(
-      messages.map(m => `${m.role}: ${m.content}`).join("\n")
+      messageHistory.map(m => `${m.role}: ${m.content}`).join("\n")
     )
 
     const reply = result.response.text()
 
-    await Message.create({
-      chatId: chat._id,
-      role: "assistant",
-      content: reply,
+    // 6️⃣ Save assistant message
+    const assistantMessage = await prisma.message.create({
+      data: {
+        conversationId: conversation.id,
+        userId,
+        role: "ASSISTANT", // ✅ Uppercase to match Prisma enum
+        content: reply,
+      },
     })
 
-    res.json({ reply, chatId: chat._id })
+    // 7️⃣ Update conversation timestamp
+    await prisma.conversation.update({
+      where: { id: conversation.id },
+      data: { updatedAt: new Date() }
+    })
+
+    // ✅ Return both messages in the format frontend expects
+    res.json({ 
+      userMessage, 
+      assistantMessage 
+    })
+
   } catch (error) {
     console.error("CHAT CONTROLLER ERROR:", error)
-    res.status(500).json({ error: "AI response failed" })
-  }
-}
-*/
-
-
-
-export const sendMessage = async (req, res) => {
-  try {
-    const { messages, chatId } = req.body
-    const userId = req.userId
-
-    if (!messages || !Array.isArray(messages) || messages.length === 0) {
-      return res.status(400).json({ error: "Invalid messages" })
-    }
-
-    let chat
-    // Use existing chat ONLY if it belongs to user
-    if (chatId) {
-      chat = await Chat.findOne({ _id: chatId, user: userId })
-    }
-
-    // Otherwise create a new chat for this user
-    if (!chat) {
-      chat = await Chat.create({
-        user: userId,
-        title: "New Chat",
-      })
-    }
-
-    // Save user message
-    const lastUserMessage = messages[messages.length - 1]
-
-    await Message.create({
-      chatId: chat._id,
-      role: "user",
-      content: lastUserMessage.content,
-    })
-
-  // ✅ Rename chat ONLY on first message
-   if (chat.title === "New Chat") {
-    chat.title =
-    lastUserMessage.content.length > 30
-      ? lastUserMessage.content.slice(0, 30) + "..."
-      : lastUserMessage.content
-
-    await chat.save()
-    }
-
-
-    // 4️⃣ AI response
-    const model = genAI.getGenerativeModel({
-      model: "gemini-3-flash-preview",
-    })
-
-    const result = await model.generateContent(
-      messages.map(m => `${m.role}: ${m.content}`).join("\n")
-    )
-
-    const reply = result.response.text()
-
-    await Message.create({
-      chatId: chat._id,
-      role: "assistant",
-      content: reply,
-    })
-
-    res.json({ reply, chatId: chat._id })
-  } catch (error) {
-    console.error("CHAT CONTROLLER ERROR:", error)
-    res.status(500).json({ error: "AI response failed" })
+    res.status(500).json({ error: "AI response failed", details: error.message })
   }
 }
 
-
-
+/* ================= GET CHAT HISTORY ================= */
 export const getChatHistory = async (req, res) => {
   try {
     const { chatId } = req.params
 
-    const messages = await Message.find({ chatId }).sort({ createdAt: 1 })
-
-    res.json({
-      chatId,
-      messages,
+    const messages = await prisma.message.findMany({
+      where: { chatId },
+      orderBy: { createdAt: "asc" },
     })
+
+    res.json({ chatId, messages })
   } catch (error) {
     console.error("FETCH CHAT HISTORY ERROR:", error)
     res.status(500).json({ error: "Failed to fetch history" })
   }
 }
 
-
+/* ================= DELETE MESSAGE ================= */
 export const deleteMessage = async (req, res) => {
   try {
     const { messageId } = req.params
 
-    if (!mongoose.Types.ObjectId.isValid(messageId)) {
-      return res.status(400).json({ message: "Invalid message ID" })
-    }
-
-    const deleted = await Message.findByIdAndDelete(messageId)
-
-    if (!deleted) {
-      return res.status(404).json({ message: "Message not found" })
-    }
+    await prisma.message.delete({
+      where: { id: messageId },
+    })
 
     res.json({ message: "Message deleted" })
   } catch (error) {
@@ -172,23 +142,29 @@ export const deleteMessage = async (req, res) => {
   }
 }
 
+/* ================= GET CHATS ================= */
 export const getChats = async (req, res) => {
   try {
-    const chats = await Chat.find({ user: req.userId })
-      .sort({ updatedAt: -1 })
+    const chats = await prisma.chat.findMany({
+      where: { userId: req.userId },
+      orderBy: { updatedAt: "desc" },
+    })
 
     res.json(chats)
   } catch (error) {
-    console.error("Get Chats Error", error)
+    console.error("GET CHATS ERROR:", error)
     res.status(500).json({ error: "Failed to fetch chats" })
   }
 }
 
+/* ================= CREATE CHAT ================= */
 export const createChat = async (req, res) => {
   try {
-    const chat = await Chat.create({
-      user: req.userId,
-      title: "New Chat",
+    const chat = await prisma.chat.create({
+      data: {
+        userId: req.userId,
+        title: "New Chat",
+      },
     })
 
     res.status(201).json(chat)
@@ -198,23 +174,30 @@ export const createChat = async (req, res) => {
   }
 }
 
+/* ================= DELETE CHAT ================= */
 export const deleteChat = async (req, res) => {
   try {
     const { chatId } = req.params
     const userId = req.userId
 
-    // 1️⃣ Ensure chat belongs to logged-in user
-    const chat = await Chat.findOneAndDelete({
-      _id: chatId,
-      user: userId,
+    // 1️⃣ Ensure chat belongs to user
+    const chat = await prisma.chat.findFirst({
+      where: { id: chatId, userId },
     })
 
     if (!chat) {
       return res.status(404).json({ message: "Chat not found" })
     }
 
-    // 2️⃣ Delete all messages of this chat
-    await Message.deleteMany({ chatId })
+    // 2️⃣ Delete messages first (important for SQL)
+    await prisma.message.deleteMany({
+      where: { chatId },
+    })
+
+    // 3️⃣ Delete chat
+    await prisma.chat.delete({
+      where: { id: chatId },
+    })
 
     res.json({ message: "Chat deleted successfully" })
   } catch (error) {
@@ -222,6 +205,3 @@ export const deleteChat = async (req, res) => {
     res.status(500).json({ error: "Failed to delete chat" })
   }
 }
-
-
-

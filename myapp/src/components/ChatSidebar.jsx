@@ -6,20 +6,25 @@ function ChatSidebar({ chats, setChats, chatId, setChatId }) {
   // 🔹 Create new chat
   const createNewChat = async () => {
     try {
-      const res = await fetch("http://localhost:5000/api/chat/new", {
+      const res = await fetch("http://localhost:5000/api/chat/new", { // ✅ Changed endpoint
         method: "POST",
         headers: {
+          "Content-Type": "application/json", // ✅ Added Content-Type
           Authorization: `Bearer ${localStorage.getItem("accessToken")}`,
         },
+        body: JSON.stringify({ // ✅ Added body with title
+          title: "New Chat"
+        })
       })
+
+      if (!res.ok) {
+        throw new Error("Failed to create chat")
+      }
 
       const newChat = await res.json()
 
       setChats(prev => [newChat, ...prev])
-      setChatId(newChat._id)
-      setChats(prev => prev.map(c =>
-       c._id === newChat._id ? { ...c } : c
-       ))
+      setChatId(newChat.id) // ✅ Changed from _id to id
     } catch (err) {
       console.error("Failed to create chat", err)
     }
@@ -28,14 +33,18 @@ function ChatSidebar({ chats, setChats, chatId, setChatId }) {
   // 🔹 Delete chat
   const deleteChat = async (id) => {
     try {
-      await fetch(`http://localhost:5000/api/chat/${id}`, {
+      const res = await fetch(`http://localhost:5000/api/chat/${id}`, { // ✅ Changed endpoint
         method: "DELETE",
         headers: {
           Authorization: `Bearer ${localStorage.getItem("accessToken")}`,
         },
       })
 
-      setChats(prev => prev.filter(chat => chat._id !== id))
+      if (!res.ok) {
+        throw new Error("Failed to delete chat")
+      }
+
+      setChats(prev => prev.filter(chat => chat.id !== id)) // ✅ Changed _id to id
 
       if (chatId === id) {
         setChatId(null)
@@ -59,18 +68,20 @@ function ChatSidebar({ chats, setChats, chatId, setChatId }) {
       <div className="flex-1 overflow-y-auto">
         {chats.map(chat => (
           <div
-            key={chat._id}
-            onClick={() => setChatId(chat._id)}
+            key={chat.id} // ✅ Changed from _id to id
+            onClick={() => setChatId(chat.id)} // ✅ Changed from _id to id
             className={`flex justify-between items-center px-3 py-2 cursor-pointer
-              ${chatId === chat._id ? "m-4 bg-gray-200 text-black shadow-md" : "hover:bg-gray-300 m-4 text-black"}
+              ${chatId === chat.id ? "m-4 bg-gray-200 text-black shadow-md" : "hover:bg-gray-300 m-4 text-black"} // ✅ Changed _id to id
             `}
           > 
-            <span className="truncate"><FontAwesomeIcon icon={faPenToSquare} /> {chat.title}</span>
+            <span className="truncate">
+              <FontAwesomeIcon icon={faPenToSquare} /> {chat.title}
+            </span>
 
             <button
               onClick={(e) => {
                 e.stopPropagation()
-                deleteChat(chat._id)
+                deleteChat(chat.id) // ✅ Changed from _id to id
               }}
               className="text-red-500 hover:text-red-700"
             >

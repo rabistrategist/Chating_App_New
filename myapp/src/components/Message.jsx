@@ -1,8 +1,8 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 import { faTrash } from "@fortawesome/free-solid-svg-icons"
 
-export default function Message({ _id, role, content, onDelete }) {
-  const isUser = role === "user"
+export default function Message({ id, role, content, onDelete }) { // ✅ Changed _id to id
+  const isUser = role === "USER" || role === "user" // ✅ Handle both cases for compatibility
 
   return (
     <div
@@ -16,7 +16,7 @@ export default function Message({ _id, role, content, onDelete }) {
 
       {/* 🗑️ DELETE BUTTON */}
       <button
-        onClick={() => onDelete(_id)}
+        onClick={() => onDelete(id)} // ✅ Changed _id to id
         className="absolute -top-2 -right-0 hidden group-hover:block
                    bg-red-500 text-white rounded-full px-4 text-xm shadow"
         title="Delete message"

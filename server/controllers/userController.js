@@ -1,24 +1,32 @@
 import bcrypt from "bcryptjs"
-import User from "../models/UserModel.js"
 import jwt from "jsonwebtoken"
-import { generateAccessToken, generateRefreshToken} from "../utils/generateTokens.js"
+import prisma from "../prisma/client.js"
+import {
+  generateAccessToken,
+  generateRefreshToken,
+} from "../utils/generateTokens.js"
 
 
-//Refresh Token End Point:
+// 🔁 REFRESH TOKEN
 export const refreshAccessToken = async (req, res) => {
   const { refreshToken } = req.body
 
-  if (!refreshToken)
+  if (!refreshToken) {
     return res.status(401).json({ message: "No refresh token" })
+  }
 
-  const user = await User.findOne({ refreshToken })
-  if (!user)
+  const user = await prisma.user.findFirst({
+    where: { refreshToken },
+  })
+
+  if (!user) {
     return res.status(403).json({ message: "Invalid refresh token" })
+  }
 
   try {
     jwt.verify(refreshToken, process.env.JWT_SECRET)
 
-    const newAccessToken = generateAccessToken(user._id)
+    const newAccessToken = generateAccessToken(user.id)
 
     res.json({ accessToken: newAccessToken })
   } catch (error) {
@@ -27,33 +35,41 @@ export const refreshAccessToken = async (req, res) => {
 }
 
 
-// REGISTER
+// 📝 REGISTER
 export const registerUser = async (req, res) => {
   const { name, email, password } = req.body
 
-  const userExists = await User.findOne({ email })
-  if (userExists)
+  const userExists = await prisma.user.findUnique({
+    where: { email },
+  })
+
+  if (userExists) {
     return res.status(400).json({ message: "User already exists" })
+  }
 
   const hashedPassword = await bcrypt.hash(password, 10)
 
-  const user = await User.create({
-    name,
-    email,
-    password: hashedPassword,
+  const user = await prisma.user.create({
+    data: {
+      name,
+      email,
+      password: hashedPassword,
+    },
   })
 
-  const accessToken = generateAccessToken(user._id)
-  const refreshToken = generateRefreshToken(user._id)
+  const accessToken = generateAccessToken(user.id)
+  const refreshToken = generateRefreshToken(user.id)
 
-  user.refreshToken = refreshToken
-  await user.save()
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { refreshToken },
+  })
 
   res.status(201).json({
     accessToken,
     refreshToken,
     user: {
-      id: user._id,
+      id: user.id,
       name: user.name,
       email: user.email,
     },
@@ -61,29 +77,36 @@ export const registerUser = async (req, res) => {
 }
 
 
-// LOGIN
+// 🔐 LOGIN
 export const loginUser = async (req, res) => {
   const { email, password } = req.body
 
-  const user = await User.findOne({ email })
-  if (!user)
+  const user = await prisma.user.findUnique({
+    where: { email },
+  })
+
+  if (!user) {
     return res.status(401).json({ message: "Invalid credentials" })
+  }
 
   const isMatch = await bcrypt.compare(password, user.password)
-  if (!isMatch)
+  if (!isMatch) {
     return res.status(401).json({ message: "Invalid credentials" })
+  }
 
-  const accessToken = generateAccessToken(user._id)
-  const refreshToken = generateRefreshToken(user._id)
+  const accessToken = generateAccessToken(user.id)
+  const refreshToken = generateRefreshToken(user.id)
 
-  user.refreshToken = refreshToken
-  await user.save()
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { refreshToken },
+  })
 
   res.json({
     accessToken,
     refreshToken,
     user: {
-      id: user._id,
+      id: user.id,
       name: user.name,
       email: user.email,
     },
@@ -91,7 +114,7 @@ export const loginUser = async (req, res) => {
 }
 
 
-//LOGOUT API
+// 🚪 LOGOUT
 export const logout = async (req, res) => {
   try {
     const { refreshToken } = req.body
@@ -100,14 +123,18 @@ export const logout = async (req, res) => {
       return res.status(400).json({ message: "Refresh token required" })
     }
 
-    const user = await User.findOne({ refreshToken })
+    const user = await prisma.user.findFirst({
+      where: { refreshToken },
+    })
 
     if (!user) {
       return res.status(204).send() // already logged out
     }
 
-    user.refreshToken = null
-    await user.save()
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { refreshToken: null },
+    })
 
     res.json({ message: "Logged out successfully" })
   } catch (error) {

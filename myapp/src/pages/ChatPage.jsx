@@ -12,13 +12,16 @@ function ChatPage() {
   useEffect(() => {
     const fetchChats = async () => {
       try {
-        const res = await fetch("http://localhost:5000/api/chat", {
+        const res = await fetch("http://localhost:5000/api/chat", { // ✅ Changed endpoint
           headers: {
             Authorization: `Bearer ${localStorage.getItem("accessToken")}`,
           },
         })
 
-        if (!res.ok) return
+        if (!res.ok) {
+          console.error("Failed to fetch chats:", res.status)
+          return
+        }
 
         const data = await res.json()
         setChats(data)
@@ -33,7 +36,7 @@ function ChatPage() {
   // 🔹 2. Auto-select latest chat when chats load
   useEffect(() => {
     if (chats.length > 0 && !chatId) {
-      setChatId(chats[0]._id)
+      setChatId(chats[0].id) // ✅ Changed from _id to id
     }
   }, [chats, chatId])
 

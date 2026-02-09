@@ -18,7 +18,7 @@
   "license": "ISC",
   "dependencies": {
     "@google/generative-ai": "^0.24.1",
-    "@prisma/client": "^7.3.0",
+    "@prisma/client": "^6.19.2",
     "bcrypt": "^6.0.0",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
@@ -27,9 +27,8 @@
     "google-auth-library": "^10.5.0",
     "jsonwebtoken": "^9.0.3",
     "mongodb": "^7.0.0",
-    "mongoose": "^9.1.5",
     "openai": "^6.16.0",
-    "prisma": "^7.3.0"
+    "prisma": "^6.19.2"
   },
   "devDependencies": {
     "nodemon": "^3.1.11"

@@ -18,7 +18,7 @@ export default function ChatBox({ chatId }) {
     const fetchHistory = async () => {
       try {
         const res = await fetch(
-          `http://localhost:5000/api/chat/${chatId}`,
+          `http://localhost:5000/api/chat/${chatId}`, // ✅ Changed endpoint
           {
             headers: {
               Authorization: `Bearer ${localStorage.getItem("accessToken")}`,
@@ -29,7 +29,7 @@ export default function ChatBox({ chatId }) {
         if (!res.ok) return
 
         const data = await res.json()
-        setMessages(data.messages || [])
+        setMessages(data.messages || []) // This should work if backend returns conversation with messages
       } catch (err) {
         console.error("Failed to load chat history", err)
       }
@@ -40,48 +40,76 @@ export default function ChatBox({ chatId }) {
 
   // 📤 Send message
   const sendMessage = async () => {
-    if (!input.trim() || !chatId) return
+  if (!input.trim() || !chatId) return
 
-    const userMessage = { role: "user", content: input }
-    const updatedMessages = [...messages, userMessage]
+  const userMessage = { role: "USER", content: input }
+  const updatedMessages = [...messages, userMessage]
 
-    setMessages(updatedMessages)
-    setInput("")
-    setLoading(true)
+  setMessages(updatedMessages)
+  setInput("")
+  setLoading(true)
 
-    try {
-      const res = await fetch("http://localhost:5000/api/chat", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${localStorage.getItem("accessToken")}`,
-        },
-        body: JSON.stringify({
-          messages: updatedMessages,
-          chatId,
-        }),
-      })
+  try {
+    const res = await fetch("http://localhost:5000/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${localStorage.getItem("accessToken")}`,
+      },
+      body: JSON.stringify({
+        conversationId: chatId,
+        content: input,
+      }),
+    })
 
-      const data = await res.json()
+    const data = await res.json()
+    console.log('Backend response:', data) // 👈 Check what you're actually getting
 
-      setMessages(prev => [
-        ...prev,
-        { role: "assistant", content: data.reply },
-      ])
-    } catch (err) {
-      setMessages(prev => [
-        ...prev,
-        { role: "assistant", content: "⚠️ Something went wrong" },
-      ])
-    } finally {
-      setLoading(false)
+    // ✅ FLEXIBLE RESPONSE HANDLING
+    let assistantContent = ""
+    
+    // Handle different possible response structures
+    if (data.assistantMessage?.content) {
+      // Structure: { assistantMessage: { content: "..." } }
+      assistantContent = data.assistantMessage.content
+    } else if (data.reply) {
+      // Structure: { reply: "..." }
+      assistantContent = data.reply
+    } else if (data.content) {
+      // Structure: { content: "..." }
+      assistantContent = data.content
+    } else if (data.message) {
+      // Structure: { message: "..." }
+      assistantContent = data.message
+    } else {
+      // Fallback
+      assistantContent = "⚠️ Unexpected response format"
+      console.error('Unexpected response structure:', data)
     }
+
+    setMessages(prev => [
+      ...prev,
+      { 
+        role: "ASSISTANT", 
+        content: assistantContent,
+        id: data.assistantMessage?.id || data.id || Date.now()
+      },
+    ])
+  } catch (err) {
+    console.error("Send message error:", err)
+    setMessages(prev => [
+      ...prev,
+      { role: "ASSISTANT", content: "⚠️ Something went wrong" },
+    ])
+  } finally {
+    setLoading(false)
   }
+}
 
   // 🗑️ Delete message
   const deleteMessage = async (messageId) => {
     try {
-      await fetch(`http://localhost:5000/api/message/${messageId}`, {
+      await fetch(`http://localhost:5000/api/message/${messageId}`, { // ✅ Changed endpoint
         method: "DELETE",
         headers: {
           Authorization: `Bearer ${localStorage.getItem("accessToken")}`,
@@ -89,7 +117,7 @@ export default function ChatBox({ chatId }) {
       })
 
       setMessages(prev =>
-        prev.filter(msg => msg._id !== messageId)
+        prev.filter(msg => msg.id !== messageId) // ✅ Changed from _id to id
       )
     } catch (err) {
       console.error("Failed to delete message", err)
@@ -102,8 +130,8 @@ export default function ChatBox({ chatId }) {
       <div className="flex-1 overflow-y-auto p-4 space-y-4 pb-40">
         {messages.map((msg, index) => (
           <Message
-            key={msg._id || index}
-            _id={msg._id}
+            key={msg.id || index} // ✅ Changed from _id to id
+            id={msg.id} // ✅ Changed from _id to id
             role={msg.role}
             content={msg.content}
             onDelete={deleteMessage}
@@ -122,13 +150,14 @@ export default function ChatBox({ chatId }) {
           value={input}
           onChange={e => setInput(e.target.value)}
           onKeyDown={e => e.key === "Enter" && sendMessage()}
-          placeholder="Type a message..."
+          placeholder={chatId ? "Type a message..." : "Select or create a chat to start"} // ✅ Better UX
+          disabled={!chatId} // ✅ Disable if no chat selected
         />
 
         <button
           onClick={sendMessage}
-          disabled={loading}
-          className="bg-indigo-600 text-white px-5 rounded-xl"
+          disabled={loading || !chatId} // ✅ Also disable if no chat
+          className="bg-indigo-600 text-white px-5 rounded-xl disabled:opacity-50"
         >
           Send
         </button>
